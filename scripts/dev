@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+set -eu
+
+cd "$(dirname "$0")/.."
+mkdir -p bin
+
+go build -trimpath -o bin/relay .
+first_setup=false
+if [ ! -f .env ]; then
+    bin/relay key:generate
+    first_setup=true
+fi
+bin/relay migrate --force
+if [ "$first_setup" = true ]; then
+    bin/relay relay:demo
+fi
+exec bin/relay serve --host=127.0.0.1 --port=8765

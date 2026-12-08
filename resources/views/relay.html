@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{csrfToken}}">
+    <meta name="color-scheme" content="light">
+    <title>Relay · Data Sync</title>
+    <link rel="icon" href="/assets/relay.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/assets/relay.css">
+    <script type="module" src="/assets/relay.js"></script>
+</head>
+<body>
+<div class="shell">
+    <aside class="sidebar">
+        <a href="/" class="brand" aria-label="Relay home">
+            <img src="/assets/relay.svg" alt="" width="37" height="37">
+            <span>Relay</span>
+        </a>
+        <nav class="navigation" aria-label="Workspace">
+            <button type="button" class="nav-button active" id="nav-sync"><span data-icon="sync"></span>Data Sync</button>
+            <button type="button" class="nav-button" id="nav-connections"><span data-icon="database"></span>Connections</button>
+        </nav>
+        <div class="saved-header">
+            <span>Saved connections</span>
+            <button type="button" class="icon-button" id="quick-add" aria-label="New connection" title="New connection" data-icon="plus"></button>
+        </div>
+        <div class="saved-list" id="saved-list"></div>
+        <div class="sidebar-bottom">
+            <button type="button" class="nav-button" id="guide"><span data-icon="circle-help"></span>Sync guide</button>
+            <div class="local"><i></i> Local workspace</div>
+        </div>
+    </aside>
+
+    <div class="workspace">
+        <header class="topbar">
+            <div class="breadcrumb"><span data-icon="panels"></span><span>Workspace</span><span data-icon="chevron-right"></span><strong id="breadcrumb-current">Data Sync</strong></div>
+            <button class="button subtle compact" id="new-connection"><span data-icon="plus"></span>New connection</button>
+        </header>
+
+        <main class="content">
+            <div id="notice" class="notice" role="status" hidden></div>
+            <section id="sync-view">
+                <div class="page-heading sync-heading">
+                    <div>
+                        <h1>Data Sync</h1>
+                        <p>Compare databases and choose which changes to apply to your destination.</p>
+                    </div>
+                    <div class="mapping-actions">
+                        <button class="button secondary" id="open-presets">Presets</button>
+                        <button class="button secondary" id="open-history">Sync history</button>
+                    </div>
+                </div>
+                <div class="endpoints">
+                    {{range .}}
+                        <section class="endpoint {{.Key}}" aria-labelledby="{{.Key}}-title">
+                            <div class="endpoint-heading">
+                                <span class="endpoint-icon" data-icon="database"></span>
+                                <div>
+                                    <h2 id="{{.Key}}-title">{{.Label}}</h2>
+                                    <p>{{.Description}}</p>
+                                </div>
+                            </div>
+                            <div class="field-row">
+                                <label>Connection <span class="select"><select id="{{.Key}}-connection"><option value="">Select connection</option></select></span></label>
+                                <label>Database <span class="select"><select id="{{.Key}}-database" disabled><option value="">Select database</option></select></span></label>
+                            </div>
+                        </section>
+                    {{end}}
+                    <button type="button" class="swap" id="swap" aria-label="Swap source and destination" title="Swap source and destination" data-icon="swap"></button>
+                </div>
+
+                <div class="mapping-bar">
+                    <div class="mapping-info">
+                        <span class="mapping-icon" data-icon="table"></span>
+                        <div><strong>Table mapping</strong><span id="mapping-summary">Select source and destination</span></div>
+                    </div>
+                    <div class="mapping-actions">
+                        <button class="button secondary" id="edit-mapping" disabled>Configure tables</button>
+                        <button class="button secondary" id="configure-columns" disabled>Columns &amp; filter</button>
+                        <button class="button primary" id="compare" disabled><span data-icon="compare"></span>Compare &amp; preview</button>
+                    </div>
+                </div>
+
+                <section class="preview" aria-labelledby="preview-title">
+                    <div class="section-heading">
+                        <div><h2 id="preview-title">Preview changes</h2><p>Review the proposed changes before syncing.</p></div>
+                        <span id="preview-status" class="preview-status" hidden></span>
+                    </div>
+                    <div class="results" id="results">
+                        <div class="empty"><span data-icon="compare"></span><strong>Waiting for comparison</strong><p>Choose your databases and tables, then compare to see the differences.</p></div>
+                    </div>
+                </section>
+            </section>
+
+            <section id="connections-view" hidden>
+                <div class="page-heading">
+                    <h1>Connections</h1>
+                    <p>Manage the database connections available for Data Sync.</p>
+                </div>
+                <div id="connection-cards" class="connection-cards"></div>
+            </section>
+        </main>
+        <div class="apply-bar" id="apply-bar" hidden>
+            <div class="apply-inner">
+                <div class="apply-summary"><span class="apply-icon" data-icon="list-checks"></span><div><strong id="selection-count"></strong><span id="selection-detail"></span></div></div>
+                <div class="apply-actions">
+                    <button class="button primary" id="open-apply" disabled>Preview SQL<span data-icon="arrow-right"></span></button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-heading">
+        <div><h2 id="dialog-title"></h2><p id="dialog-description"></p></div>
+        <button class="icon-button close" id="close-dialog" type="button" title="Close" aria-label="Close" data-icon="x"></button>
+    </div>
+    <div id="dialog-body"></div>
+</dialog>
+</body>
+</html>
