@@ -11,6 +11,13 @@ var All = []db.Migration{
 	{Name: "2026_12_07_000000_create_connections", Run: createConnections},
 	{Name: "2026_12_08_000000_create_sync_presets", Run: createSyncPresets},
 	{Name: "2026_12_08_000001_create_sync_runs", Run: createSyncRuns},
+	{Name: "2026_12_09_000000_add_sync_run_kind", Run: addSyncRunKind},
+}
+
+func addSyncRunKind(ctx context.Context) error {
+	return schema.Alter(ctx, "sync_runs", func(table *schema.Blueprint) {
+		table.String("kind").Default("sync")
+	})
 }
 
 func createSyncPresets(ctx context.Context) error {

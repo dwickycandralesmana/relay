@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -81,7 +80,7 @@ func Destroy(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if err := model.Delete(r, &connection); err != nil {
+	if err := connection.Delete(r); err != nil {
 		return web.Fail(err)
 	}
 	return web.JSON(map[string]bool{"deleted": true})
@@ -99,7 +98,11 @@ func Test(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	return databaseList(r, input.settings(connection.Settings.Value))
+	settings, err := input.settings(r, &connection)
+	if err != nil {
+		return web.Abortf(422, "%v", err)
+	}
+	return databaseList(r, settings)
 }
 
 func Databases(r *web.Request) *web.Response {
@@ -107,7 +110,11 @@ func Databases(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return databaseList(r, connection.Settings.Value)
+	settings, err := connection.Resolve(r)
+	if err != nil {
+		return web.Abortf(422, "%v", err)
+	}
+	return databaseList(r, settings)
 }
 
 func Tables(r *web.Request) *web.Response {
@@ -121,7 +128,11 @@ func Tables(r *web.Request) *web.Response {
 	}
 	ctx, cancel := context.WithTimeout(r, 12*time.Second)
 	defer cancel()
-	tables, err := engine.Tables(ctx, engine.Endpoint{Connection: connection.Settings.Value, Database: database})
+	settings, err := connection.Resolve(ctx)
+	if err != nil {
+		return web.Abortf(422, "%v", err)
+	}
+	tables, err := engine.Tables(ctx, engine.Endpoint{Connection: settings, Database: database})
 	if err != nil {
 		return web.Abortf(422, "%v", err)
 	}
@@ -133,41 +144,42 @@ func save(r *web.Request, connection models.Connection) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	settings := input.settings(connection.Settings.Value)
+	settings, err := input.settings(r, &connection)
+	if err != nil {
+		return web.Abortf(422, "%v", err)
+	}
 	ctx, cancel := context.WithTimeout(r, 12*time.Second)
 	defer cancel()
 	if _, err := engine.Databases(ctx, engine.Endpoint{Connection: settings}); err != nil {
 		return web.Abortf(422, "%v", err)
 	}
 
-	connection.Name = strings.TrimSpace(input.Name)
-	connection.Settings = crypt.NewEncrypted(settings)
-	if connection.ID == 0 {
-		err = model.Create(r, &connection)
-	} else {
-		err = model.Save(r, &connection)
-	}
+	err = connection.SaveSettings(r, strings.TrimSpace(input.Name), settings)
 	if db.IsUniqueViolation(err) {
 		return web.Abortf(http.StatusUnprocessableEntity, "This connection name is already in use.")
 	}
 	if err != nil {
-		return web.Fail(err)
+		return web.Abortf(422, "%v", err)
 	}
 	return web.JSON(connection.Details())
 }
 
-func (form form) settings(previous engine.Connection) engine.Connection {
+func (form form) settings(ctx context.Context, connection *models.Connection) (engine.Connection, error) {
 	if form.Driver == "sqlite" {
-		return engine.Connection{Driver: "sqlite", Path: filepath.Clean(strings.TrimSpace(form.Path))}
+		return engine.Connection{Driver: "sqlite", Path: filepath.Clean(strings.TrimSpace(form.Path))}, nil
 	}
 	password := form.Password
-	if form.KeepPassword && password == "" && previous.Driver == "mysql" {
+	if form.KeepPassword && password == "" && connection.Settings.Value.Driver == "mysql" {
+		previous, err := connection.Resolve(ctx)
+		if err != nil {
+			return engine.Connection{}, err
+		}
 		password = previous.Password
 	}
 	return engine.Connection{
 		Driver: "mysql", Host: form.Host, Port: form.Port, Username: form.Username,
 		Password: password, TLS: form.TLS,
-	}
+	}, nil
 }
 
 func databaseList(r *web.Request, settings engine.Connection) *web.Response {

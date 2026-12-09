@@ -1,8 +1,8 @@
-# Relay Data Sync
+# Relay
 
-Relay is a local web app for comparing table data and synchronizing selected changes from a source database to a destination database. It works across databases on the same connection and across separate connections.
+Relay is a local web app for synchronizing selected changes or replacing whole table contents from a source database. It works across databases on the same connection and across separate connections.
 
-When two databases drift, manually checking rows is tedious and a bulk copy can overwrite destination data you meant to keep. Relay shows which rows it would insert, update, or delete. You can inspect the values side by side, choose which changes to apply, and review the SQL before the destination is modified.
+When two databases drift, **Data Sync** shows which rows it would insert, update, or delete. You can inspect the values side by side, choose which changes to apply, and review the SQL before the destination is modified. Use **Data Transfer** to refresh selected tables by replacing their data in one operation.
 
 Relay is built in Go with Laravel Go and a browser interface using HTML, CSS, and JavaScript. [Laravel Go](https://github.com/laravel/go)
 
@@ -15,6 +15,8 @@ Install Go 1.27 or later and use a modern browser.
 ```
 
 The script builds Relay, runs its migrations, and starts the local server. On first setup it also creates two SQLite demo connections. Select **Northstar · Source** and **Northstar · Staging** to try the workflow with sample data. [Open Relay locally](http://127.0.0.1:8765)
+
+Data Sync, Data Transfer, and Connections have separate URLs. Refresh opens the current page, and the browser's Back and Forward buttons follow workspace navigation. [Data Sync](http://127.0.0.1:8765/data-sync) · [Data Transfer](http://127.0.0.1:8765/data-transfer) · [Connections](http://127.0.0.1:8765/connections)
 
 After setup, you can start Relay from the project directory with `go run . serve`. The environment settings are listed in the example config. [Environment template](.env.example)
 
@@ -37,9 +39,15 @@ Both endpoints must use the same database family. Destination tables must alread
 6. Choose changes using the operation checkboxes in the header or by selecting individual tables and rows. **Selected changes only** brings matching tables and rows into view.
 7. Open **Preview SQL**. Review, copy, or deselect individual statements. Click **Run sync** when the script is ready. Selected deletes require explicit confirmation.
 
-**Presets** save connections, databases, mappings, selected columns, filters, and operation preferences. **Sync history** records when a sync ran, its destination, its result, and the applied row counts.
+**Presets** save connections, databases, mappings, selected columns, filters, and operation preferences. **Run history** records when a sync or transfer ran, its destination, its result, and the applied row counts.
 
 Use **Remove** in **Connections** to remove a saved profile, including a demo profile. The associated database file stays on disk. Run `go run . relay:demo` to recreate the demo profiles.
+
+## Data Transfer
+
+Use **Data Transfer** to replace all rows in selected destination tables with the current source rows. Choose the source and destination, configure the table mappings, then open **Replace destination data**. Confirm the database and tables shown in the dialog to start the transfer. Empty source tables clear their destination tables.
+
+Relay transfers shared columns with compatible types and uses destination defaults for omitted columns. The destination schema stays in place. All mapped tables are written in one transaction, and a transfer failure rolls back the writes. Relay rejects transfers when it detects destination triggers or cascading foreign keys that could change additional rows. **Run history** shows the result and the numbers of rows copied and removed.
 
 ## How Relay compares and applies changes
 
@@ -53,7 +61,9 @@ Use **Remove** in **Connections** to remove a saved profile, including a demo pr
 
 ## Local storage and credentials
 
-Relay binds to the loopback interface for local use. By default, it stores connection profiles, presets, and sync history in `database/relay.sqlite`. Profile settings, including database passwords, are encrypted with AES-256-CBC and HMAC-SHA256 using `APP_KEY`. Anyone with both the database file and the matching key can decrypt the saved settings. MySQL and MariaDB profiles can use verified TLS.
+Relay binds to the loopback interface for local use. By default, it stores connection profiles, presets, and run history in `database/relay.sqlite`. Profile settings are encrypted with `APP_KEY`. On macOS, Relay stores MySQL and MariaDB passwords in macOS Keychain and records a credential reference with the profile. macOS builds use cgo and the system Security framework. On other platforms, passwords are encrypted with the rest of the profile. MySQL and MariaDB profiles can use verified TLS.
+
+On macOS, `./scripts/dev` moves existing saved passwords to Keychain after running the app migrations. To migrate a copy of Relay started another way, stop the app and run `bin/relay relay:migrate-credentials`. Relay verifies each Keychain entry before clearing its original password from the profile. Earlier backups can still contain the old encrypted credentials. macOS may ask you to allow Relay to read an entry, including after a rebuild.
 
 The repository ignores `.env`, local SQLite database files, build output, and storage. Keep the app key and your saved profiles private. Use the sample data when sharing screenshots or exported SQL. [Git ignore rules](.gitignore)
 

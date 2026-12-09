@@ -235,15 +235,16 @@ function renderMapping() {
     if (mappingLoading) summary.textContent = 'Loading tables…';
     else if (mapping.length === 1) summary.textContent = `${mapping[0].source} → ${mapping[0].target}`;
     else if (mapping.length) summary.textContent = `${plural(mapping.length, 'table')} selected`;
-    else if (available.source.length && available.target.length) summary.textContent = 'Choose tables to compare';
+    else if (available.source.length && available.target.length) summary.textContent = 'Choose tables to ' + (currentView === 'transfer' ? 'transfer' : 'compare');
     else if (sides.every((side) => endpoints[side].database)) summary.textContent = 'No eligible tables to map';
     else summary.textContent = 'Select source and destination';
     $('swap').disabled = sides.some((side) => endpoints[side].loading) || !sides.some((side) => endpoints[side].id);
     $('edit-mapping').disabled = mappingLoading || !available.source.length || !available.target.length;
     const configured = mapping.filter((pair) => pair.columns || pair.filter).length;
-    if (configured && !mappingLoading) summary.textContent += ` · ${configured} configured`;
+    if (configured && !mappingLoading && currentView !== 'transfer') summary.textContent += ` · ${configured} configured`;
     $('configure-columns').disabled = mappingLoading || !mapping.length;
     $('compare').disabled = previewLoading || mappingLoading || !mapping.length;
+    $('open-transfer').disabled = mappingLoading || !mapping.length;
 }
 
 async function loadMapping(preferred) {
@@ -1390,18 +1391,100 @@ async function showScript(description, review) {
     });
     await renderScriptPage();
 }
-function showView(view) {
+$('open-transfer').addEventListener('click', () => {
+    const setup = syncSetup();
+    setup.tables = setup.tables.map(({ source, target }) => ({ source, target }));
+    const describe = (endpoint) => {
+        const profile = connections.find((item) => item.id === endpoint.id);
+        return `${profile?.name ?? ''} / ${endpoint.database}`;
+    };
+    showDialog('Replace destination data', 'All rows in the listed destination tables will be replaced by the corresponding source rows.', `
+        <form id="transfer-form">
+            <p><strong>Source</strong> ${esc(describe(setup.source))}</p>
+            <p><strong>Destination</strong> ${esc(describe(setup.target))}</p>
+            <div class="mapping-dialog"><table>
+                <thead><tr><th>Source table</th><th>Destination table</th></tr></thead>
+                <tbody>${setup.tables.map((table) => `<tr><td>${esc(table.source)}</td><td>${esc(table.target)}</td></tr>`).join('')}</tbody>
+            </table></div>
+            <label class="check-label confirm-delete"><input type="checkbox" id="confirm-transfer">Replace every row in these destination tables</label>
+            <div class="dialog-status" id="dialog-status" role="status" hidden></div>
+            <div class="dialog-actions">${cancelButton}<button class="button danger" id="submit-transfer" disabled>Run transfer</button></div>
+        </form>`);
+
+    const confirm = $('confirm-transfer');
+    const submit = $('submit-transfer');
+    confirm.addEventListener('change', () => { submit.disabled = !confirm.checked; });
+    $('transfer-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (dialogBusy || !confirm.checked) return;
+        setDialogBusy(true);
+        const controls = [...event.currentTarget.querySelectorAll('button, input')];
+        controls.forEach((control) => { control.disabled = true; });
+        dialogStatus('Starting transfer…');
+        try {
+            const { token } = await api('/transfer', 'POST', { setup, confirm: true });
+            const result = await waitForJob(token, (message) => dialogStatus(message));
+            setDialogBusy(false);
+            closeDialog();
+            resetPreview();
+            renderMapping();
+            const warning = result.history_warning ? ' · Could not save the history entry' : '';
+            notice(`Transfer complete · ${plural(result.counts.insert, 'row')} copied · ${plural(result.counts.delete, 'previous row')} removed${warning}`, true);
+        } catch (error) {
+            dialogStatus(error.message, 'error');
+        } finally {
+            setDialogBusy(false);
+            controls.forEach((control) => { control.disabled = false; });
+            submit.disabled = !confirm.checked;
+        }
+    });
+});
+
+const navigation = [...document.querySelectorAll('.navigation [data-view]')];
+
+function showView(link) {
+    const view = link.dataset.view;
     currentView = view;
-    $('sync-view').hidden = view !== 'sync';
+    const transfer = view === 'transfer';
+    const title = link.textContent.trim();
+    $('sync-view').hidden = view === 'connections';
     $('connections-view').hidden = view !== 'connections';
+    $('data-heading').textContent = title;
+    $('data-description').textContent = transfer
+        ? 'Replace the rows in selected destination tables with the current source data.'
+        : 'Compare databases and choose which changes to apply to your destination.';
+    for (const id of ['open-presets', 'configure-columns', 'compare', 'sync-preview']) $(id).hidden = transfer;
+    $('open-transfer').hidden = !transfer;
     $('apply-bar').hidden = !preview || view !== 'sync';
-    $('nav-sync').classList.toggle('active', view === 'sync');
-    $('nav-connections').classList.toggle('active', view === 'connections');
-    $('breadcrumb-current').textContent = view === 'sync' ? 'Data Sync' : 'Connections';
+    for (const item of navigation) {
+        const active = item === link;
+        item.classList.toggle('active', active);
+        if (active) item.setAttribute('aria-current', 'page');
+        else item.removeAttribute('aria-current');
+    }
+    document.title = `Relay · ${title}`;
+    $('breadcrumb-current').textContent = title;
+    renderMapping();
+    if (view === 'sync' && preview) scheduleGridPaint();
 }
 
-$('nav-sync').addEventListener('click', () => showView('sync'));
-$('nav-connections').addEventListener('click', () => showView('connections'));
+function showCurrentLocation() {
+    const path = window.location.pathname.replace(/\/$/, '');
+    const link = navigation.find((item) => item.pathname === path);
+    if (link) showView(link);
+}
+
+for (const link of navigation) {
+    link.addEventListener('click', (event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (window.location.pathname === link.pathname) return;
+        history.pushState(null, '', link.href);
+        showCurrentLocation();
+    });
+}
+
+window.addEventListener('popstate', showCurrentLocation);
 
 async function reloadConnections(changedId) {
     connections = await api('/connections');
@@ -1683,9 +1766,9 @@ $('open-history').addEventListener('click', () => {
         preview_changed: 'Preview changed', confirmation_required: 'Delete confirmation needed',
         connection_unavailable: 'Connection unavailable',
     };
-    showDialog('Sync history', 'Sync runs saved on this device.', `
+    showDialog('Run history', 'Sync and transfer runs saved on this device.', `
         <div class="mapping-dialog history-table"><table>
-            <thead><tr><th>Started</th><th>Source</th><th>Destination</th><th>Changes applied</th><th>Status</th></tr></thead>
+            <thead><tr><th>Started</th><th>Type</th><th>Source</th><th>Destination</th><th>Changes applied</th><th>Status</th></tr></thead>
             <tbody id="history-rows"></tbody>
         </table></div>
         <div class="dialog-status" id="dialog-status" role="status" hidden></div>
@@ -1704,17 +1787,18 @@ $('open-history').addEventListener('click', () => {
     async function show() {
         previous.disabled = next.disabled = refresh.disabled = true;
         dialogStatus('');
-        rows.innerHTML = '<tr><td colspan="5">Loading history…</td></tr>';
+        rows.innerHTML = '<tr><td colspan="6">Loading history…</td></tr>';
         try {
             const history = await api(`/sync/history?offset=${offset}`);
             if (!rows.isConnected || !$('dialog').open) return;
             rows.innerHTML = (history.runs ?? []).map((run) => `<tr>
                 <td>${esc(new Date(run.started_at).toLocaleString('en'))}</td>
+                <td>${run.kind === 'transfer' ? 'Transfer' : 'Sync'}</td>
                 <td><strong>${esc(run.source_name)}</strong><small>${esc(run.source_database)}</small></td>
                 <td><strong>${esc(run.target_name)}</strong><small>${esc(run.target_database)}</small></td>
                 <td>${run.status === 'succeeded' ? actions.map((op) => plural(run.counts[op], op)).join(' · ') : '—'}</td>
                 <td>${esc(statusLabels[run.status] ?? run.status)}</td>
-            </tr>`).join('') || '<tr><td colspan="5">No sync runs yet.</td></tr>';
+            </tr>`).join('') || '<tr><td colspan="6">No runs yet.</td></tr>';
             next.disabled = !history.more;
         } catch (error) {
             if (rows.isConnected && $('dialog').open) {
@@ -1740,11 +1824,12 @@ async function initialize() {
         if (demo.length >= 2 && connections.length === 2) {
             await Promise.all(sides.map((side, index) => chooseConnection(side, String(demo[index].id))));
             await loadMapping(['customers', 'orders', 'products'].map((table) => ({ source: table, target: table })));
-            if (mapping.length) await compare(false);
+            if (mapping.length && currentView === 'sync') await compare(false);
         }
     } catch (error) {
         notice(error.message);
     }
 }
 
+showCurrentLocation();
 void initialize();

@@ -14,6 +14,7 @@ import (
 type SyncRun struct {
 	ID             int64                  `json:"id"`
 	JobToken       string                 `json:"-"`
+	Kind           string                 `json:"kind"`
 	SourceName     string                 `json:"source_name"`
 	SourceDatabase string                 `json:"source_database"`
 	TargetName     string                 `json:"target_name"`
@@ -22,6 +23,17 @@ type SyncRun struct {
 	StartedAt      time.Time              `json:"started_at"`
 	FinishedAt     *time.Time             `json:"finished_at"`
 	Counts         db.JSON[engine.Counts] `json:"counts"`
+}
+
+func beginRun(ctx context.Context, token, kind string, setup previewForm, sourceName, targetName string) (SyncRun, error) {
+	run := SyncRun{
+		JobToken: token, Kind: kind, Status: "running", StartedAt: time.Now().UTC(),
+		SourceName: sourceName, SourceDatabase: setup.Source.Database,
+		TargetName: targetName, TargetDatabase: setup.Target.Database,
+		Counts: db.NewJSON(engine.Counts{}),
+	}
+	err := model.Create(ctx, &run)
+	return run, err
 }
 
 func History(r *web.Request) *web.Response {

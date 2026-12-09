@@ -11,6 +11,7 @@ if [ ! -f .env ]; then
     first_setup=true
 fi
 bin/relay migrate --force
+bin/relay relay:migrate-credentials
 if [ "$first_setup" = true ]; then
     bin/relay relay:demo
 fi

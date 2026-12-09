@@ -10,6 +10,8 @@
 - Added SQLite demo data for first setup. Saved profiles, including demo profiles, can be removed from **Connections**. The `relay:demo` command restores demo profiles on demand.
 - Used English throughout the interface, API messages, and CLI output. Added English documentation for the application's purpose, workflow, and design decisions.
 - Removed the PHP arrow-function rule from Relay's repository guidance after confirming the application uses Go and Laravel Go.
+- Moved saved MySQL and MariaDB passwords into macOS Keychain and added migration for existing encrypted profiles.
+- Gave Data Sync, Data Transfer, and Connections their own URLs. Refresh and browser history restore the selected page.
 
 ### Table mapping and comparison
 
@@ -27,6 +29,7 @@
 - Added a separate SQL preview with statement selection and copy/export support. Applying changes requires explicit action, with an additional confirmation for deletes.
 - Added snapshot revalidation, transactional execution, and result verification. Relay rolls back if the destination does not match the reviewed changes.
 - Added reusable sync presets and local sync history with source, destination, timestamps, status, and applied row counts.
+- Added Data Transfer to replace the contents of mapped destination tables in one transaction after explicit confirmation. Run history records transfers alongside syncs.
 
 ### Timestamp handling
 

@@ -10,10 +10,14 @@ import (
 
 func Web(route *routing.Router, _ *config.Config) {
 	type side struct{ Key, Label, Description string }
-	route.View("/", "relay", []side{
+	endpoints := []side{
 		{"source", "Source", "Read records from"},
 		{"target", "Destination", "Apply changes to"},
-	})
+	}
+	route.Redirect("/", "/data-sync")
+	for _, path := range []string{"/data-sync", "/data-transfer", "/connections"} {
+		route.View(path, "relay", endpoints)
+	}
 
 	route.Prefix("/api").JSON().Group(func(route *routing.Router) {
 		route.Get("/connections", connections.Index)
@@ -27,6 +31,7 @@ func Web(route *routing.Router, _ *config.Config) {
 		route.Post("/sync/columns", datasync.MappingColumns)
 		route.Post("/sync/script", datasync.Review)
 		route.Post("/sync/apply", datasync.Apply)
+		route.Post("/transfer", datasync.Transfer)
 		route.Get("/sync/presets", datasync.Presets)
 		route.Post("/sync/presets", datasync.SavePreset)
 		route.Delete("/sync/presets/{preset}", datasync.RemovePreset)

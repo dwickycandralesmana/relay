@@ -2,7 +2,7 @@
 
 ## Project scope
 
-Relay focuses on reviewing and applying one-way table data changes in a local workspace. The application uses Laravel Go for its routes, models, console commands, and encryption. The browser interface uses HTML, CSS, and JavaScript.
+Relay supports one-way synchronization and full-table data replacement in a local workspace. The application uses Laravel Go for its routes, models, console commands, and encryption. The browser interface uses HTML, CSS, and JavaScript.
 
 The original data transfer request became a data synchronization workflow so developers could review inserts, updates, and deletes before copying changes. The workflow starts with saved connections, database selection, and table mapping. Mappings can pair tables with different names. The column picker supports search, selected columns match by name, and Relay discovers row identity from database metadata.
 
@@ -15,6 +15,14 @@ Fixed mapping and preview limits prevented comparisons of larger databases. Rela
 Tables with a shared primary or non-null unique key can show updates to matching rows. Without a shared key, Relay compares shared column values and occurrence counts. Repeated rows are matched as a group by content. If omitted destination columns make the exact delete ambiguous, Relay blocks that delete. Extra columns are skipped and listed in the preview. An insert can use database defaults, and a missing required value blocks the insert. A table that cannot be compared reports an error alongside the results for the other tables.
 
 Before applying SQL, Relay recreates and checks the comparison snapshot, then applies and verifies the changes in a destination transaction. A stale preview must be compared again. Relay also checks destination triggers and cascading foreign keys for effects outside the preview.
+
+## Data Transfer
+
+Data Transfer shares connection and table mapping controls with Data Sync. It immediately replaces every row in the explicitly confirmed destination tables. The backend checks the mappings and column compatibility, reads a source snapshot, deletes child rows before parent rows, and inserts the source rows in the reverse order in one destination transaction. Destination schema and defaults remain in effect. Relay checks for overlapping source and destination tables, destination triggers, and cascading foreign keys before writing.
+
+Transfer jobs report rows copied and removed. Data Sync continues to use row selection and SQL review. Run history identifies both operations.
+
+Data Sync and Data Transfer have distinct routes so a browser refresh stays on the current workflow. Connections also has its own route. Sidebar navigation updates browser history within the shared workspace, keeping the current connection and table selections during navigation. A full reload restores the page from the URL and starts a new workspace session in the browser.
 
 ## Timestamp decisions
 
@@ -46,7 +54,11 @@ SELECT @@session.time_zone AS session_zone,
 
 ## Saved profiles and local data
 
-The app database stores profiles, presets, and sync history in SQLite. Relay encrypts saved profile settings, including passwords. The connections API publishes profile metadata. Relay decrypts a saved password to connect to its database. The matching app key can decrypt a copy of the profile database, so both files need private storage. macOS Keychain was discussed as an OS-managed credential store. The current storage design uses Laravel Go encryption with `APP_KEY`.
+The app database stores profiles, presets, and run history in SQLite. Relay encrypts profile settings with `APP_KEY`. The connections API publishes profile metadata.
+
+The macOS credential design uses the system Security framework to save MySQL and MariaDB passwords as generic password items. The database stores an opaque account reference inside the encrypted profile. Each credential update creates a new item and verifies the password before the profile switches to it. Relay removes the old item after the profile change succeeds. Non-macOS builds retain the encrypted password store. [Apple Keychain item documentation](https://developer.apple.com/documentation/security/ksecclassgenericpassword)
+
+The migration reads legacy encrypted profiles, writes and reads back their Keychain entries, and then clears the password in SQLite. The development script runs the bulk migration before starting Relay. Individual connection use can also migrate a legacy profile. Backups created before migration still require private storage. macOS controls access to Keychain entries and may prompt after a rebuild.
 
 Demo connections can be removed like other profiles. The file contents stay on disk. Automatic demo creation happens when the development script creates local configuration for the first time. Later demo restores use `relay:demo` explicitly.
 
@@ -57,3 +69,7 @@ English is the language for the UI, API messages, CLI output, and repository doc
 The original repository guidance carried over a PHP arrow-function rule. That rule was removed because Relay's application code uses Go.
 
 The sync behavior has been exercised with SQLite fixtures, isolated MySQL servers, and browser checks. The tests cover preview and apply, keyless tables, extra columns, scoped sync, and audit timestamps. The MySQL checks cover cross-server sessions, UTC SQL, and preserving destination audit values on update.
+
+Data Transfer was verified in the browser with SQLite demo data and through the API with isolated MySQL servers. These checks covered transfers between databases on the same server and across separate servers, the confirmation step, source preservation, and run history. SQLite regression tests cover empty source tables, foreign key order, and rollback across mapped tables when an insert fails. The Keychain workflow was verified by migrating a legacy encrypted profile, opening it in a separate Relay process, and testing new and edited MySQL profiles.
+
+Browser navigation checks covered direct URLs, refresh on each workspace page, Back and Forward, and retaining table mappings during sidebar navigation.

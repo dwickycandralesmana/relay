@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{csrfToken}}">
     <meta name="color-scheme" content="light">
-    <title>Relay · Data Sync</title>
+    <title>Relay</title>
     <link rel="icon" href="/assets/relay.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/relay.css">
     <script type="module" src="/assets/relay.js"></script>
@@ -18,8 +18,9 @@
             <span>Relay</span>
         </a>
         <nav class="navigation" aria-label="Workspace">
-            <button type="button" class="nav-button active" id="nav-sync"><span data-icon="sync"></span>Data Sync</button>
-            <button type="button" class="nav-button" id="nav-connections"><span data-icon="database"></span>Connections</button>
+            <a href="/data-sync" class="nav-button" id="nav-sync" data-view="sync"><span data-icon="sync"></span>Data Sync</a>
+            <a href="/data-transfer" class="nav-button" id="nav-transfer" data-view="transfer"><span data-icon="arrow-right"></span>Data Transfer</a>
+            <a href="/connections" class="nav-button" id="nav-connections" data-view="connections"><span data-icon="database"></span>Connections</a>
         </nav>
         <div class="saved-header">
             <span>Saved connections</span>
@@ -43,12 +44,12 @@
             <section id="sync-view">
                 <div class="page-heading sync-heading">
                     <div>
-                        <h1>Data Sync</h1>
-                        <p>Compare databases and choose which changes to apply to your destination.</p>
+                        <h1 id="data-heading">Data Sync</h1>
+                        <p id="data-description">Compare databases and choose which changes to apply to your destination.</p>
                     </div>
                     <div class="mapping-actions">
                         <button class="button secondary" id="open-presets">Presets</button>
-                        <button class="button secondary" id="open-history">Sync history</button>
+                        <button class="button secondary" id="open-history">Run history</button>
                     </div>
                 </div>
                 <div class="endpoints">
@@ -79,10 +80,11 @@
                         <button class="button secondary" id="edit-mapping" disabled>Configure tables</button>
                         <button class="button secondary" id="configure-columns" disabled>Columns &amp; filter</button>
                         <button class="button primary" id="compare" disabled><span data-icon="compare"></span>Compare &amp; preview</button>
+                        <button class="button danger" id="open-transfer" disabled hidden>Replace destination data</button>
                     </div>
                 </div>
 
-                <section class="preview" aria-labelledby="preview-title">
+                <section class="preview" id="sync-preview" aria-labelledby="preview-title">
                     <div class="section-heading">
                         <div><h2 id="preview-title">Preview changes</h2><p>Review the proposed changes before syncing.</p></div>
                         <span id="preview-status" class="preview-status" hidden></span>
@@ -96,7 +98,7 @@
             <section id="connections-view" hidden>
                 <div class="page-heading">
                     <h1>Connections</h1>
-                    <p>Manage the database connections available for Data Sync.</p>
+                    <p>Manage the database connections available for Data Sync and Data Transfer.</p>
                 </div>
                 <div id="connection-cards" class="connection-cards"></div>
             </section>

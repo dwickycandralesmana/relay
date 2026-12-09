@@ -26,7 +26,7 @@ func Options() laravel.Options {
 		Views:      resources.Views,
 		Drivers:    []db.Driver{sqlite.Driver},
 		Migrations: migrations.All,
-		Commands:   []laravel.Command{&commands.Demo{}},
+		Commands:   []laravel.Command{&commands.Demo{}, &commands.MigrateCredentials{}},
 		Ticks:      []laravel.Tick{{Name: "relay:prune-sync-jobs", Every: time.Minute, Run: datasync.PruneJobs}},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Global.Prepend(web.MiddlewareFunc(localOnly))

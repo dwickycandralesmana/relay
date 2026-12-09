@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"go.laravel.com/date"
-	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
@@ -289,13 +288,8 @@ func Apply(r *web.Request) *web.Response {
 			previewJob.applying = completed
 			jobs.Unlock()
 		}()
-		run := SyncRun{
-			JobToken: token, Status: "running", StartedAt: time.Now().UTC(),
-			SourceName: review.Preview.SourceName, SourceDatabase: review.Preview.Setup.Source.Database,
-			TargetName: review.Preview.TargetName, TargetDatabase: review.Preview.Setup.Target.Database,
-			Counts: db.NewJSON(engine.Counts{}),
-		}
-		if err := model.Create(ctx, &run); err != nil {
+		run, err := beginRun(ctx, token, "sync", review.Preview.Setup, review.Preview.SourceName, review.Preview.TargetName)
+		if err != nil {
 			return nil, nil, errors.New("Could not create the sync history entry.")
 		}
 		status := "failed"
@@ -362,13 +356,20 @@ type resolvedSetup struct {
 }
 
 func (form previewForm) resolve(ctx context.Context) (resolvedSetup, error) {
-	source, err := model.Find[models.Connection](ctx, form.Source.ID)
+	source, target, err := form.loadProfiles(ctx)
 	if err != nil {
 		return resolvedSetup{}, err
 	}
-	target, err := model.Find[models.Connection](ctx, form.Target.ID)
+	left, err := source.Resolve(ctx)
 	if err != nil {
-		return resolvedSetup{}, err
+		return resolvedSetup{}, web.Errorf(422, "Source connection %q: %w", source.Name, err)
+	}
+	right := left
+	if source.ID != target.ID {
+		right, err = target.Resolve(ctx)
+		if err != nil {
+			return resolvedSetup{}, web.Errorf(422, "Destination connection %q: %w", target.Name, err)
+		}
 	}
 
 	tables := make([]engine.Mapping, 0, len(form.Tables))
@@ -377,11 +378,23 @@ func (form previewForm) resolve(ctx context.Context) (resolvedSetup, error) {
 	}
 	return resolvedSetup{
 		SyncRequest: engine.SyncRequest{
-			Source: engine.Endpoint{Connection: source.Settings.Value, Database: form.Source.Database},
-			Target: engine.Endpoint{Connection: target.Settings.Value, Database: form.Target.Database},
+			Source: engine.Endpoint{Connection: left, Database: form.Source.Database},
+			Target: engine.Endpoint{Connection: right, Database: form.Target.Database},
 			Tables: tables,
 		},
 		sourceName: source.Name,
 		targetName: target.Name,
 	}, nil
+}
+
+func (form previewForm) loadProfiles(ctx context.Context) (models.Connection, models.Connection, error) {
+	source, err := model.Find[models.Connection](ctx, form.Source.ID)
+	if err != nil {
+		return models.Connection{}, models.Connection{}, err
+	}
+	if form.Source.ID == form.Target.ID {
+		return source, source, nil
+	}
+	target, err := model.Find[models.Connection](ctx, form.Target.ID)
+	return source, target, err
 }

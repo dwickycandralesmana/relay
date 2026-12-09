@@ -37,7 +37,7 @@ func (*Demo) Run(ctx context.Context, c *console.Console) error {
 		}
 		_, _, err := model.FirstOrCreate[models.Connection](ctx, db.Values{"name": demo.name}, db.Values{
 			"is_demo":  true,
-			"settings": crypt.NewEncrypted(engine.Connection{Driver: "sqlite", Path: path}),
+			"settings": crypt.NewEncrypted(models.ConnectionSettings{Connection: engine.Connection{Driver: "sqlite", Path: path}}),
 		})
 		if err != nil {
 			return err

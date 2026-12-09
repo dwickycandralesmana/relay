@@ -7,10 +7,15 @@ import (
 )
 
 type Connection struct {
-	ID       int64                              `json:"id"`
-	Name     string                             `json:"name"`
-	IsDemo   bool                               `json:"is_demo"`
-	Settings crypt.Encrypted[engine.Connection] `json:"-"`
+	ID       int64                               `json:"id"`
+	Name     string                              `json:"name"`
+	IsDemo   bool                                `json:"is_demo"`
+	Settings crypt.Encrypted[ConnectionSettings] `json:"-"`
+}
+
+type ConnectionSettings struct {
+	engine.Connection `json:",inline"`
+	KeychainItem      string `json:"keychain_item,omitempty"`
 }
 
 type ConnectionDetails struct {

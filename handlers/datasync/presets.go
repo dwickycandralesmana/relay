@@ -53,7 +53,7 @@ func SavePreset(r *web.Request) *web.Response {
 	if name == "" || len(config.Operations) != len(config.Setup.Tables) || !validOperations(config.Operations) {
 		return web.Abortf(422, "Enter a preset name and provide valid mappings and operations.")
 	}
-	if _, err := config.Setup.resolve(r); err != nil {
+	if _, _, err := config.Setup.loadProfiles(r); err != nil {
 		return web.Fail(err)
 	}
 	preset := SyncPreset{Name: name, Configuration: db.NewJSON(*config)}

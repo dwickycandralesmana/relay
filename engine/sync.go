@@ -232,7 +232,7 @@ func synchronize(ctx context.Context, req SyncRequest) (Preview, Counts, error) 
 	return Preview{}, applied, nil
 }
 
-func compareTable(ctx context.Context, req SyncRequest, m Mapping, sourceTx, targetTx *sql.Tx, store *spool, index int, id *int, digest *json.Encoder, progress *Progress) (*tableDiff, error) {
+func lockMappedTables(ctx context.Context, m Mapping, sourceTx, targetTx *sql.Tx) error {
 	// Hold MySQL metadata locks before inspecting column definitions.
 	for _, input := range []struct {
 		tx    *sql.Tx
@@ -240,11 +240,19 @@ func compareTable(ctx context.Context, req SyncRequest, m Mapping, sourceTx, tar
 	}{{sourceTx, m.Source}, {targetTx, m.Target}} {
 		probe, err := input.tx.QueryContext(ctx, "SELECT 1 FROM "+ident(input.table)+" LIMIT 0")
 		if err != nil {
-			return nil, tableReadError{err}
+			return err
 		}
 		if err := probe.Close(); err != nil {
-			return nil, tableReadError{err}
+			return err
 		}
+	}
+
+	return nil
+}
+
+func compareTable(ctx context.Context, req SyncRequest, m Mapping, sourceTx, targetTx *sql.Tx, store *spool, index int, id *int, digest *json.Encoder, progress *Progress) (*tableDiff, error) {
+	if err := lockMappedTables(ctx, m, sourceTx, targetTx); err != nil {
+		return nil, tableReadError{err}
 	}
 
 	sourceCols, targetCols, shared, key, err := inspectColumns(ctx, req, m, sourceTx, targetTx)
