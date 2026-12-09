@@ -15,6 +15,7 @@ import (
 
 	"relay/commands"
 	"relay/database/migrations"
+	"relay/engine"
 	"relay/handlers/datasync"
 	"relay/resources"
 	"relay/routes"
@@ -27,7 +28,10 @@ func Options() laravel.Options {
 		Drivers:    []db.Driver{sqlite.Driver},
 		Migrations: migrations.All,
 		Commands:   []laravel.Command{&commands.Demo{}, &commands.MigrateCredentials{}},
-		Ticks:      []laravel.Tick{{Name: "relay:prune-sync-jobs", Every: time.Minute, Run: datasync.PruneJobs}},
+		Ticks: []laravel.Tick{
+			{Name: "relay:prune-sync-jobs", Every: time.Minute, Run: datasync.PruneJobs},
+			{Name: "relay:prune-preview-files", Every: 10 * time.Minute, Immediately: true, Run: engine.PruneOrphanedPreviews},
+		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			m.Global.Prepend(web.MiddlewareFunc(localOnly))
 			m.Replace(middleware.TrustHosts{Hosts: []string{"127.0.0.1", "localhost", "::1"}})

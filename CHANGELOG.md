@@ -18,6 +18,7 @@
 - Added table mapping with **Select all**, search by either table name, and **Select shown** for search results. Removed the fixed limit on the number of mappings.
 - Added searchable column selection and an optional per-table scope filter. Full-table comparison is the default. Filters support equality and ranges on shared columns.
 - Moved comparison into background jobs that read records incrementally and write results to temporary storage. Removed fixed preview row and statement limits.
+- Removed preview files left in the temporary directory by a Relay process that stopped without closing its previews. Cleanup runs at startup and every 10 minutes, and keeps previews that a running process still holds open.
 - Added support for shared primary keys, composite keys, non-null unique keys, and comparison by row values and occurrence counts when no shared key exists.
 - Allowed extra columns on either side. Relay compares the shared columns, reports omitted columns, and surfaces errors for individual tables while other tables continue comparing.
 - Added per-table counts for inserts, updates, deletes, and unchanged rows. Operations can be selected across all tables, per table, or per row. **Selected changes only** finds tables and rows with selected operations.

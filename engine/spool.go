@@ -17,20 +17,29 @@ import (
 type spool struct {
 	db   *sql.DB
 	dir  string
+	lock *os.File
 	once sync.Once
 }
 
 func openSpool(ctx context.Context) (*spool, error) {
-	dir, err := os.MkdirTemp("", "relay-preview-")
+	dir, err := os.MkdirTemp("", spoolPattern)
 	if err != nil {
+		return nil, err
+	}
+	lock, err := claimSpool(dir)
+	if err != nil {
+		os.RemoveAll(dir)
 		return nil, err
 	}
 	db, err := sql.Open("sqlite", filepath.Join(dir, "preview.sqlite")+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		os.RemoveAll(dir)
+		if lock != nil {
+			lock.Close()
+		}
 		return nil, err
 	}
-	store := &spool{db: db, dir: dir}
+	store := &spool{db: db, dir: dir, lock: lock}
 	_, err = db.ExecContext(ctx, `
 		CREATE TABLE staged (
 			side INTEGER NOT NULL, sequence INTEGER NOT NULL, row_key BLOB NOT NULL, value BLOB NOT NULL,
@@ -59,6 +68,9 @@ func (s *spool) close() {
 	s.once.Do(func() {
 		s.db.Close()
 		os.RemoveAll(s.dir)
+		if s.lock != nil {
+			s.lock.Close()
+		}
 	})
 }
 

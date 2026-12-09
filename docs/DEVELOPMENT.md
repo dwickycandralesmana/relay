@@ -12,6 +12,10 @@ The initial workflow required previewing row changes and reviewing the generated
 
 Fixed mapping and preview limits prevented comparisons of larger databases. Relay now performs comparisons in background jobs, stages data in temporary SQLite files, and serves visible result windows to the browser. This keeps row comparison scrollable without rendering every record at once. The SQL preview is also loaded in batches. Capacity depends on the underlying databases, available disk space, and memory.
 
+Preview folders originally disappeared only when a preview was closed, cancelled, or expired. A Relay process that stopped without a clean shutdown left its folder, including plain copies of the compared rows, in the temporary directory. Each preview folder now holds an exclusive advisory lock on its `owner.lock` file for as long as the preview is open. The operating system releases that lock when the process exits, including after a crash. The lock file is locked under a temporary name and then renamed into place, so another process never sees it unlocked. A `relay:prune-preview-files` tick runs at startup and every 10 minutes and removes `relay-preview-*` folders whose lock is free. It keeps folders locked by a running process, including previews in another Relay process that shares the same temporary directory.
+
+Folders without a lock file come from builds before this change, or from a process that is still creating one. Relay removes them only after an hour without modification, longer than the 30-minute preview expiry. Platforms without `flock` use only this age rule. A preview in an older Relay process that is still being read, but has not been written for an hour, could be removed. Restarting that process avoids this.
+
 Tables with a shared primary or non-null unique key can show updates to matching rows. Without a shared key, Relay compares shared column values and occurrence counts. Repeated rows are matched as a group by content. If omitted destination columns make the exact delete ambiguous, Relay blocks that delete. Extra columns are skipped and listed in the preview. An insert can use database defaults, and a missing required value blocks the insert. A table that cannot be compared reports an error alongside the results for the other tables.
 
 Before applying SQL, Relay recreates and checks the comparison snapshot, then applies and verifies the changes in a destination transaction. A stale preview must be compared again. Relay also checks destination triggers and cascading foreign keys for effects outside the preview.
@@ -68,8 +72,12 @@ English is the language for the UI, API messages, CLI output, and repository doc
 
 The original repository guidance carried over a PHP arrow-function rule. That rule was removed because Relay's application code uses Go.
 
+To restart the local workspace, stop the running Relay process and run `./scripts/dev` from the checkout. The script rebuilds the current code, applies pending migrations, migrates any remaining saved passwords to Keychain on macOS, and starts Relay on port 8765 using the existing local configuration.
+
 The sync behavior has been exercised with SQLite fixtures, isolated MySQL servers, and browser checks. The tests cover preview and apply, keyless tables, extra columns, scoped sync, and audit timestamps. The MySQL checks cover cross-server sessions, UTC SQL, and preserving destination audit values on update.
 
 Data Transfer was verified in the browser with SQLite demo data and through the API with isolated MySQL servers. These checks covered transfers between databases on the same server and across separate servers, the confirmation step, source preservation, and run history. SQLite regression tests cover empty source tables, foreign key order, and rollback across mapped tables when an insert fails. The Keychain workflow was verified by migrating a legacy encrypted profile, opening it in a separate Relay process, and testing new and edited MySQL profiles.
+
+Preview cleanup tests cover keeping an open preview, removing a folder whose lock is free, the age rule for folders without a lock, ignoring unrelated temporary folders, and removing a folder when its preview closes.
 
 Browser navigation checks covered direct URLs, refresh on each workspace page, Back and Forward, and retaining table mappings during sidebar navigation.

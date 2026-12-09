@@ -55,7 +55,7 @@ Relay transfers shared columns with compatible types and uses destination defaul
 - MySQL and MariaDB `TIMESTAMP` values are compared, displayed, and written in UTC. Relay preserves the destination's `created_at` and `updated_at` values during updates. Those audit values and their camelCase equivalents still transfer on insert. Other timestamps such as `deleted_at` remain part of the comparison.
 - Relay checks the source and destination snapshots again before applying SQL. It verifies the destination results inside a transaction and rolls back if the verification fails.
 - For omitted destination columns, inserts use the database defaults or generated values. Relay blocks an insert when a required omitted column has no default. A delete without a shared key can also be blocked if omitted destination columns make the matching rows ambiguous.
-- Preview results are stored in temporary files. Relay loads visible rows as you scroll and expires a preview after 30 minutes without activity. Restarting Relay clears open previews.
+- Preview results are stored in temporary files. Relay loads visible rows as you scroll and expires a preview after 30 minutes without activity. Restarting Relay closes open previews, and Relay removes preview files left by a stopped or crashed process when it starts and every 10 minutes after that.
 
 [Development notes and trade-offs](docs/DEVELOPMENT.md)
 
@@ -64,6 +64,8 @@ Relay transfers shared columns with compatible types and uses destination defaul
 Relay binds to the loopback interface for local use. By default, it stores connection profiles, presets, and run history in `database/relay.sqlite`. Profile settings are encrypted with `APP_KEY`. On macOS, Relay stores MySQL and MariaDB passwords in macOS Keychain and records a credential reference with the profile. macOS builds use cgo and the system Security framework. On other platforms, passwords are encrypted with the rest of the profile. MySQL and MariaDB profiles can use verified TLS.
 
 On macOS, `./scripts/dev` moves existing saved passwords to Keychain after running the app migrations. To migrate a copy of Relay started another way, stop the app and run `bin/relay relay:migrate-credentials`. Relay verifies each Keychain entry before clearing its original password from the profile. Earlier backups can still contain the old encrypted credentials. macOS may ask you to allow Relay to read an entry, including after a rebuild.
+
+Comparison previews copy the compared rows, unencrypted, into `relay-preview-*` folders in the system temporary directory (`$TMPDIR` on macOS). Only your user account can open these folders. Relay deletes a folder when its preview closes or expires, and removes folders left by a stopped process. Folders created by earlier Relay builds are removed after they have been idle for an hour.
 
 The repository ignores `.env`, local SQLite database files, build output, and storage. Keep the app key and your saved profiles private. Use the sample data when sharing screenshots or exported SQL. [Git ignore rules](.gitignore)
 
