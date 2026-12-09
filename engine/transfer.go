@@ -72,6 +72,11 @@ func Transfer(ctx context.Context, input SyncRequest) (Counts, error) {
 		columnsByTable[mapping.Target] = columns
 	}
 
+	ordered := plan.orderedTables()
+	if err := validateTransferCascades(ctx, right, input.Target, ordered); err != nil {
+		return Counts{}, err
+	}
+
 	// Pin the source snapshot before emptying any destination tables.
 	var marker int
 	err = left.QueryRowContext(ctx, "SELECT 1 FROM "+ident(input.Tables[0].Source)+" LIMIT 1").Scan(&marker)
@@ -79,7 +84,6 @@ func Transfer(ctx context.Context, input SyncRequest) (Counts, error) {
 		return Counts{}, err
 	}
 
-	ordered := plan.orderedTables()
 	var totals Counts
 	progress := Progress{Tables: len(ordered), Stage: "Removing destination rows"}
 	for index, table := range slices.Backward(ordered) {
@@ -140,15 +144,50 @@ func planTransferTable(ctx context.Context, input SyncRequest, mapping Mapping, 
 			return nil, nil, fmt.Errorf("Destination column %q requires a value and has no default.", col.Name)
 		}
 	}
-	parents, cascade, err := targetRules(ctx, right, input.Target, mapping.Target)
+	table.parents, err = targetParents(ctx, right, input.Target, mapping.Target)
 	if err != nil {
 		return nil, nil, err
 	}
-	if cascade {
-		return nil, nil, errors.New("A cascading foreign key could change rows outside the transfer.")
-	}
-	table.parents = parents
 	return table, common, nil
+}
+
+func validateTransferCascades(ctx context.Context, tx *sql.Tx, target Endpoint, ordered []*tableDiff) error {
+	targetSchema := target.Database
+	if target.Connection.Driver == "sqlite" {
+		targetSchema = "main"
+	}
+	positions := make(map[string]int, len(ordered))
+	for index, table := range ordered {
+		positions[table.Target] = index
+	}
+	for index, table := range ordered {
+		cascades, err := targetCascades(ctx, tx, target, table.Target)
+		if err != nil {
+			return fmt.Errorf("%s → %s: %w", table.Source, table.Target, err)
+		}
+		for _, cascade := range cascades {
+			switch cascade.onDelete {
+			case "CASCADE", "SET NULL", "SET DEFAULT":
+			default:
+				continue
+			}
+			if cascade.childSchema != targetSchema {
+				return fmt.Errorf("%s → %s: ON DELETE %s could affect %q in another database.",
+					table.Source, table.Target, cascade.onDelete, cascade.childSchema+"."+cascade.childTable)
+			}
+			childIndex, selected := positions[cascade.childTable]
+			if !selected {
+				return fmt.Errorf("%s → %s: Include destination table %q in this transfer. ON DELETE %s could change its rows.",
+					table.Source, table.Target, cascade.childTable, cascade.onDelete)
+			}
+			// The insert order is reversed for deletes, so the child must follow the parent here.
+			if childIndex <= index {
+				return fmt.Errorf("%s → %s: ON DELETE %s on %q prevents a safe transfer order.",
+					table.Source, table.Target, cascade.onDelete, cascade.childTable)
+			}
+		}
+	}
+	return nil
 }
 
 func transferTable(ctx context.Context, left, right *sql.Tx, table *tableDiff, columns []column, input SyncRequest, progress *Progress) (int, error) {

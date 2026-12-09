@@ -11,6 +11,8 @@
 - Used English throughout the interface, API messages, and CLI output. Added English documentation for the application's purpose, workflow, and design decisions.
 - Removed the PHP arrow-function rule from Relay's repository guidance after confirming the application uses Go and Laravel Go.
 - Moved saved MySQL and MariaDB passwords into macOS Keychain and added migration for existing encrypted profiles.
+- Restricted the app database and its SQLite sidecar files to the current user. Relay creates the file with mode `0600` and corrects the permissions of an existing database at startup.
+- Prevented SQLite connection profiles from using Relay's own app database, including through symbolic or hard links. Saving, testing, comparing, syncing, and transferring all reject that file.
 - Gave Data Sync, Data Transfer, and Connections their own URLs. Refresh and browser history restore the selected page.
 
 ### Table mapping and comparison
@@ -31,6 +33,7 @@
 - Added snapshot revalidation, transactional execution, and result verification. Relay rolls back if the destination does not match the reviewed changes.
 - Added reusable sync presets and local sync history with source, destination, timestamps, status, and applied row counts.
 - Added Data Transfer to replace the contents of mapped destination tables in one transaction after explicit confirmation. Run history records transfers alongside syncs.
+- Allowed Data Transfer to replace a parent and its dependent tables with cascading deletes when all affected tables are mapped and can be cleared in dependency order. Errors identify omitted dependent tables.
 
 ### Timestamp handling
 

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -9,7 +10,7 @@ func TestTransferReplacesRowsInForeignKeyOrder(t *testing.T) {
 	source, sourceDB := fixture(t, "source.sqlite", "(1, 'Source')")
 	target, targetDB := fixture(t, "target.sqlite", "(1, 'Old'), (2, 'Destination only')")
 	const ddl = `
-		CREATE TABLE records (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id), label TEXT);
+		CREATE TABLE records (id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES ITEMS(id) ON DELETE CASCADE, label TEXT);
 		CREATE TABLE to_clear (id INTEGER PRIMARY KEY);
 	`
 	if _, err := sourceDB.Exec(ddl + "INSERT INTO records VALUES (1, 1, 'Source record')"); err != nil {
@@ -39,6 +40,41 @@ func TestTransferReplacesRowsInForeignKeyOrder(t *testing.T) {
 	if err := targetDB.QueryRow("SELECT count(*) FROM to_clear").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("destination to_clear has %d rows, %v", count, err)
 	}
+}
+
+func TestTransferRejectsCascadeToUnmappedTable(t *testing.T) {
+	source, _ := fixture(t, "source.sqlite", "(1, 'Source')")
+	target, targetDB := fixture(t, "target.sqlite", "(2, 'Retained')")
+	if _, err := targetDB.Exec(`
+		CREATE TABLE records (id INTEGER PRIMARY KEY, item_id INTEGER REFERENCES items(id) ON DELETE SET NULL);
+		INSERT INTO records VALUES (1, 2);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	request := SyncRequest{Source: source, Target: target, Tables: []Mapping{{Source: "items", Target: "items"}}}
+	_, err := Transfer(t.Context(), request)
+	if err == nil || !strings.Contains(err.Error(), `Include destination table "records"`) {
+		t.Fatalf("expected a transfer error identifying the unmapped table, got %v", err)
+	}
+	checkItems(t, targetDB, []string{"Retained"})
+	var itemID int
+	if err := targetDB.QueryRow("SELECT item_id FROM records WHERE id=1").Scan(&itemID); err != nil || itemID != 2 {
+		t.Fatalf("the unmapped record references item %d, %v", itemID, err)
+	}
+}
+
+func TestTransferAllowsForeignKeyWithUpdateCascadeOnly(t *testing.T) {
+	source, _ := fixture(t, "source.sqlite", "(1, 'Source')")
+	target, targetDB := fixture(t, "target.sqlite", "(2, 'Old')")
+	if _, err := targetDB.Exec("CREATE TABLE records (item_id INTEGER REFERENCES items(id) ON UPDATE CASCADE)"); err != nil {
+		t.Fatal(err)
+	}
+	request := SyncRequest{Source: source, Target: target, Tables: []Mapping{{Source: "items", Target: "items"}}}
+	result, err := Transfer(t.Context(), request)
+	if err != nil || result != (Counts{Insert: 1, Delete: 1}) {
+		t.Fatalf("unexpected transfer result: %+v, %v", result, err)
+	}
+	checkItems(t, targetDB, []string{"Source"})
 }
 
 func TestTransferRollsBackEveryTableWhenCopyFails(t *testing.T) {

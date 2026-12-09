@@ -308,10 +308,15 @@ func compareTable(ctx context.Context, req SyncRequest, m Mapping, sourceTx, tar
 			}
 		}
 	}
-	diff.parents, diff.cascade, err = targetRules(ctx, targetTx, req.Target, m.Target)
+	diff.parents, err = targetParents(ctx, targetTx, req.Target, m.Target)
 	if err != nil {
 		return nil, tableReadError{err}
 	}
+	cascades, err := targetCascades(ctx, targetTx, req.Target, m.Target)
+	if err != nil {
+		return nil, tableReadError{err}
+	}
+	diff.cascade = len(cascades) > 0
 	if err := digest.Encode([]any{diff.parents, diff.cascade, diff.Key, diff.auditIndices}); err != nil {
 		return nil, err
 	}

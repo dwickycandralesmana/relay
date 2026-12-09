@@ -56,6 +56,9 @@ func openDB(ctx context.Context, e Endpoint, write bool) (*sql.DB, error) {
 		if statErr != nil || !filepath.IsAbs(path) || !info.Mode().IsRegular() {
 			return nil, errors.New("Enter the absolute path to an existing SQLite database file.")
 		}
+		if err := CheckSQLitePath(path); err != nil {
+			return nil, err
+		}
 		params := url.Values{"mode": {"ro"}, "_pragma": {"foreign_keys(1)", "busy_timeout(5000)"}}
 		if write {
 			params.Set("mode", "rw")
@@ -193,40 +196,61 @@ func columns(ctx context.Context, tx *sql.Tx, e Endpoint, table string) ([]colum
 	return result, nil
 }
 
-func targetRules(ctx context.Context, tx *sql.Tx, e Endpoint, table string) ([]string, bool, error) {
+func targetParents(ctx context.Context, tx *sql.Tx, e Endpoint, table string) ([]string, error) {
 	if e.Connection.Driver == "mysql" {
 		var triggers int
 		err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_SCHEMA=? AND EVENT_OBJECT_TABLE=?", e.Database, table).Scan(&triggers)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		if triggers > 0 {
-			return nil, false, fmt.Errorf("Destination table %q has a trigger that could change the previewed result.", table)
+			return nil, fmt.Errorf("Destination table %q has a trigger that could change the result.", table)
 		}
-		var cascades int
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS
-			WHERE UNIQUE_CONSTRAINT_SCHEMA=? AND REFERENCED_TABLE_NAME=?
-			AND (DELETE_RULE IN ('CASCADE','SET NULL','SET DEFAULT') OR UPDATE_RULE IN ('CASCADE','SET NULL','SET DEFAULT'))`, e.Database, table).Scan(&cascades)
-		if err != nil {
-			return nil, false, err
-		}
-		parents, err := names(ctx, tx, `SELECT DISTINCT REFERENCED_TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE
-			WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND REFERENCED_TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY REFERENCED_TABLE_NAME`, e.Database, table, e.Database)
-		return parents, cascades > 0, err
+		return names(ctx, tx, `SELECT DISTINCT BINARY REFERENCED_TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE
+			WHERE BINARY TABLE_SCHEMA=? AND BINARY TABLE_NAME=? AND BINARY REFERENCED_TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY 1`, e.Database, table, e.Database)
 	}
-	var triggers, cascades int
+	var triggers int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name=? COLLATE NOCASE", table).Scan(&triggers); err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if triggers > 0 {
-		return nil, false, fmt.Errorf("Destination table %q has a trigger that could change the previewed result.", table)
+		return nil, fmt.Errorf("Destination table %q has a trigger that could change the result.", table)
 	}
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_list t JOIN pragma_foreign_key_list(t.name) f
+	return names(ctx, tx, `SELECT DISTINCT COALESCE(p.name, f."table") FROM pragma_foreign_key_list(?) f
+		LEFT JOIN pragma_table_list p ON p.schema='main' AND p.name=f."table" COLLATE NOCASE ORDER BY 1`, table)
+}
+
+type foreignKeyCascade struct {
+	childSchema string
+	childTable  string
+	onDelete    string
+}
+
+func targetCascades(ctx context.Context, tx *sql.Tx, e Endpoint, table string) ([]foreignKeyCascade, error) {
+	query := `SELECT DISTINCT t.schema, t.name, f.on_delete FROM pragma_table_list t JOIN pragma_foreign_key_list(t.name) f
 		WHERE t.schema='main' AND t.type='table' AND f."table"=? COLLATE NOCASE
-		AND (f.on_delete IN ('CASCADE','SET NULL','SET DEFAULT') OR f.on_update IN ('CASCADE','SET NULL','SET DEFAULT'))`, table).Scan(&cascades)
-	if err != nil {
-		return nil, false, err
+		AND (f.on_delete IN ('CASCADE','SET NULL','SET DEFAULT') OR f.on_update IN ('CASCADE','SET NULL','SET DEFAULT'))
+		ORDER BY 1, 2, 3`
+	args := []any{table}
+	if e.Connection.Driver == "mysql" {
+		query = `SELECT CONSTRAINT_SCHEMA, TABLE_NAME, DELETE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS
+			WHERE BINARY UNIQUE_CONSTRAINT_SCHEMA=? AND BINARY REFERENCED_TABLE_NAME=?
+			AND (DELETE_RULE IN ('CASCADE','SET NULL','SET DEFAULT') OR UPDATE_RULE IN ('CASCADE','SET NULL','SET DEFAULT'))
+			ORDER BY 1, 2, 3`
+		args = []any{e.Database, table}
 	}
-	parents, err := names(ctx, tx, `SELECT DISTINCT "table" FROM pragma_foreign_key_list(?) ORDER BY "table"`, table)
-	return parents, cascades > 0, err
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cascades []foreignKeyCascade
+	for rows.Next() {
+		var cascade foreignKeyCascade
+		if err := rows.Scan(&cascade.childSchema, &cascade.childTable, &cascade.onDelete); err != nil {
+			return nil, err
+		}
+		cascades = append(cascades, cascade)
+	}
+	return cascades, rows.Err()
 }

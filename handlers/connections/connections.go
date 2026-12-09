@@ -166,7 +166,11 @@ func save(r *web.Request, connection models.Connection) *web.Response {
 
 func (form form) settings(ctx context.Context, connection *models.Connection) (engine.Connection, error) {
 	if form.Driver == "sqlite" {
-		return engine.Connection{Driver: "sqlite", Path: filepath.Clean(strings.TrimSpace(form.Path))}, nil
+		path := filepath.Clean(strings.TrimSpace(form.Path))
+		if err := engine.CheckSQLitePath(path); err != nil {
+			return engine.Connection{}, err
+		}
+		return engine.Connection{Driver: "sqlite", Path: path}, nil
 	}
 	password := form.Password
 	if form.KeepPassword && password == "" && connection.Settings.Value.Driver == "mysql" {

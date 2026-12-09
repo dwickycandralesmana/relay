@@ -23,6 +23,7 @@ import (
 
 func Options() laravel.Options {
 	return laravel.Options{
+		Configure:  secureAppDatabase,
 		Routes:     laravel.Routes{Web: routes.Web, Health: "/up"},
 		Views:      resources.Views,
 		Drivers:    []db.Driver{sqlite.Driver},

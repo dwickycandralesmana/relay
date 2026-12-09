@@ -25,7 +25,7 @@ After setup, you can start Relay from the project directory with `go run . serve
 | Database | Supported connections |
 | --- | --- |
 | MySQL / MariaDB | Two databases on the same connection or across two connections. The mapped tables must use InnoDB. |
-| SQLite | Two existing database files. Use an absolute file path for each connection. |
+| SQLite | Two existing database files. Use an absolute file path for each connection. Relay's own database (`database/relay.sqlite`) cannot be used as a connection. |
 
 Both endpoints must use the same database family. Destination tables must already exist and can have different names. Relay compares shared column names with compatible types and lists omitted columns in **Row comparison**.
 
@@ -47,7 +47,7 @@ Use **Remove** in **Connections** to remove a saved profile, including a demo pr
 
 Use **Data Transfer** to replace all rows in selected destination tables with the current source rows. Choose the source and destination, configure the table mappings, then open **Replace destination data**. Confirm the database and tables shown in the dialog to start the transfer. Empty source tables clear their destination tables.
 
-Relay transfers shared columns with compatible types and uses destination defaults for omitted columns. The destination schema stays in place. All mapped tables are written in one transaction, and a transfer failure rolls back the writes. Relay rejects transfers when it detects destination triggers or cascading foreign keys that could change additional rows. **Run history** shows the result and the numbers of rows copied and removed.
+Relay transfers shared columns with compatible types and uses destination defaults for omitted columns. The destination schema stays in place. All mapped tables are written in one transaction, and a transfer failure rolls back the writes. For a foreign key with `ON DELETE CASCADE`, `SET NULL`, or `SET DEFAULT`, include the dependent destination table in the same transfer. Relay clears the dependent table first and identifies any outside table or foreign key it cannot order safely. **Run history** shows the result and the numbers of rows copied and removed.
 
 ## How Relay compares and applies changes
 
@@ -61,7 +61,7 @@ Relay transfers shared columns with compatible types and uses destination defaul
 
 ## Local storage and credentials
 
-Relay binds to the loopback interface for local use. By default, it stores connection profiles, presets, and run history in `database/relay.sqlite`. Profile settings are encrypted with `APP_KEY`. On macOS, Relay stores MySQL and MariaDB passwords in macOS Keychain and records a credential reference with the profile. macOS builds use cgo and the system Security framework. On other platforms, passwords are encrypted with the rest of the profile. MySQL and MariaDB profiles can use verified TLS.
+Relay binds to the loopback interface for local use. By default, it stores connection profiles, presets, and run history in `database/relay.sqlite`. Relay restricts this file and its SQLite `-wal` and `-shm` files to your user account (mode `0600`) every time it starts. Profile settings are encrypted with `APP_KEY`. Presets and run history are not encrypted and include host, database, and table names. On macOS, Relay stores MySQL and MariaDB passwords in macOS Keychain and records a credential reference with the profile. macOS builds use cgo and the system Security framework. On other platforms, passwords are encrypted with the rest of the profile. MySQL and MariaDB profiles can use verified TLS.
 
 On macOS, `./scripts/dev` moves existing saved passwords to Keychain after running the app migrations. To migrate a copy of Relay started another way, stop the app and run `bin/relay relay:migrate-credentials`. Relay verifies each Keychain entry before clearing its original password from the profile. Earlier backups can still contain the old encrypted credentials. macOS may ask you to allow Relay to read an entry, including after a rebuild.
 

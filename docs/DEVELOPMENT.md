@@ -26,6 +26,8 @@ Data Transfer shares connection and table mapping controls with Data Sync. It im
 
 Transfer jobs report rows copied and removed. Data Sync continues to use row selection and SQL review. Run history identifies both operations.
 
+The initial transfer check rejected every incoming foreign key with a cascading action. Transfer now checks delete actions against the destination mappings and deletion order. A mapped child table is cleared before its parent. A child outside the transfer or a cascading dependency that cannot be ordered safely blocks the run before any writes. An update-only cascade does not trigger this check because a transfer uses DELETE and INSERT. Database constraints remain active throughout the transaction.
+
 Data Sync and Data Transfer have distinct routes so a browser refresh stays on the current workflow. Connections also has its own route. Sidebar navigation updates browser history within the shared workspace, keeping the current connection and table selections during navigation. A full reload restores the page from the URL and starts a new workspace session in the browser.
 
 ## Timestamp decisions
@@ -60,6 +62,10 @@ SELECT @@session.time_zone AS session_zone,
 
 The app database stores profiles, presets, and run history in SQLite. Relay encrypts profile settings with `APP_KEY`. The connections API publishes profile metadata.
 
+The app database was created with the default umask, usually `0644`, so other accounts on the same Mac could read it. Encrypted profiles stayed protected without `APP_KEY`, but presets and run history exposed host, database, and table names. Before Laravel opens the database, Relay creates a missing SQLite file with mode `0600`. On every start it also restricts an existing file and its `-wal`, `-shm`, and `-journal` files. SQLite creates new sidecar files with the database file's permissions. A failed `chmod` logs a warning and does not stop the app. Relay does not restrict the permissions of demo databases or of SQLite files that connection profiles point to.
+
+A SQLite connection profile could previously point at the app database. Using it as the destination of a sync or transfer would overwrite Relay's own profiles, presets, and history. Using it as a source would display Relay's internal tables. Relay now reserves the app database and its `-wal`, `-shm`, and `-journal` paths at startup. Testing or saving a profile rejects those files, and the engine rejects them again when it opens a SQLite connection. This second check covers profiles saved before the change, presets, and Data Transfer. The check compares file identity with `os.SameFile` instead of path text, so symbolic links, hard links, and alternate spellings of the path are rejected too. A profile that already points at the app database stays saved, but comparison, sync, and transfer fail until its path is changed.
+
 The macOS credential design uses the system Security framework to save MySQL and MariaDB passwords as generic password items. The database stores an opaque account reference inside the encrypted profile. Each credential update creates a new item and verifies the password before the profile switches to it. Relay removes the old item after the profile change succeeds. Non-macOS builds retain the encrypted password store. [Apple Keychain item documentation](https://developer.apple.com/documentation/security/ksecclassgenericpassword)
 
 The migration reads legacy encrypted profiles, writes and reads back their Keychain entries, and then clears the password in SQLite. The development script runs the bulk migration before starting Relay. Individual connection use can also migrate a legacy profile. Backups created before migration still require private storage. macOS controls access to Keychain entries and may prompt after a rebuild.
@@ -78,6 +84,8 @@ The sync behavior has been exercised with SQLite fixtures, isolated MySQL server
 
 Data Transfer was verified in the browser with SQLite demo data and through the API with isolated MySQL servers. These checks covered transfers between databases on the same server and across separate servers, the confirmation step, source preservation, and run history. SQLite regression tests cover empty source tables, foreign key order, and rollback across mapped tables when an insert fails. The Keychain workflow was verified by migrating a legacy encrypted profile, opening it in a separate Relay process, and testing new and edited MySQL profiles.
 
-Preview cleanup tests cover keeping an open preview, removing a folder whose lock is free, the age rule for folders without a lock, ignoring unrelated temporary folders, and removing a folder when its preview closes.
+Cascade checks in SQLite and MySQL cover a mapped child, an omitted child, and an update-only cascade. The MySQL check also verifies that a dependent table in another database blocks the transfer and retains its rows.
+
+Preview cleanup tests cover keeping an open preview, removing a folder whose lock is free, the age rule for folders without a lock, ignoring unrelated temporary folders, and removing a folder when its preview closes. App database tests cover creating a private file, tightening an existing database and its sidecar files, and resolving the database path. Reserved-file tests cover rejecting the app database through its path, an alternate spelling, a symbolic link, a hard link, and its `-wal` file, accepting other SQLite files, and rejecting the app database when the engine opens it.
 
 Browser navigation checks covered direct URLs, refresh on each workspace page, Back and Forward, and retaining table mappings during sidebar navigation.
